@@ -1,0 +1,35 @@
+# Writable share links (fork of Cloudreve community edition)
+
+This fork of [cloudreve/cloudreve](https://github.com/cloudreve/cloudreve) (GPL-3.0) lets the owner of a folder share link give a list of signed-in users write access through that link. The frontend fork is [Jenwein/cloudreve-frontend](https://github.com/Jenwein/cloudreve-frontend), wired in as the `assets` submodule.
+
+## Behaviour
+
+- In the share dialog of a folder, "Let listed users write" sets a write level and a list of allowed users (login emails).
+  - `upload`: upload files and create folders.
+  - `full`: also rename, move within the share, delete (into the owner's trash) and upload new versions over existing files.
+- A share with no allowed users is read-only. The owner, users not on the list and anonymous visitors see the normal read-only share.
+- New files belong to the share owner and count against the owner's quota and storage policy.
+- Allowed users can keep the share in "Shared with me" through the existing "save shortcut" action.
+
+## Storage
+
+The settings live in the existing JSON column `shares.props` (`writable`, `allowed_users` as user IDs). There is no schema change and `BackendVersion` stays equal to the upstream tag, so the database stays usable by the official image; it ignores the two keys and serves the share read-only.
+
+## Code
+
+| Part | Files |
+|---|---|
+| Share props and levels | `inventory/types/share_writable.go`, `ShareProps` in `inventory/types/types.go` |
+| Permission check | `pkg/filemanager/fs/dbfs/share_write.go` (`canModify`, share navigator capabilities), call sites in `dbfs/manage.go` and `dbfs/upload.go` |
+| Share API | `service/share/manage.go`, `service/share/share_writable.go`, `pkg/filemanager/manager/operation.go`; owner-only response fields in `service/explorer/response.go`, `service/explorer/share_writable.go` |
+| Tests | `pkg/filemanager/fs/dbfs/share_write_test.go` |
+| Image | `.github/workflows/image.yml` builds `ghcr.io/jenwein/cloudreve` (private) |
+
+## Following upstream
+
+```bash
+git fetch upstream --tags
+git rebase --onto <new-tag> <old-tag> shared-folder
+```
+
+Do the same in the frontend fork, update the `assets` submodule commit, bump `UPSTREAM_VERSION` in `.github/workflows/image.yml`, run `go test ./pkg/filemanager/fs/dbfs/`, then tag `<new-tag>-shared.1`.
