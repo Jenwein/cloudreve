@@ -34,7 +34,7 @@ func (f *DBFS) PreValidateUpload(ctx context.Context, dst *fs.URI, files ...fs.P
 	}
 
 	// check ownership
-	if f.user.ID != dstFile.OwnerID() {
+	if !f.canModify(ctx, navigator, dstFile, types.ShareWritableUpload) {
 		return fmt.Errorf("failed to evaluate permission: %w", err)
 	}
 
@@ -107,7 +107,12 @@ func (f *DBFS) PrepareUpload(ctx context.Context, req *fs.UploadRequest, opts ..
 		return nil, fs.ErrPathNotExist
 	}
 
-	if _, ok := ctx.Value(ByPassOwnerCheckCtxKey{}).(bool); !ok && ancestor.OwnerID() != f.user.ID {
+	// Writing a new version of an existing file overwrites it, which needs full share access.
+	requiredLevel := types.ShareWritableUpload
+	if fileExisted {
+		requiredLevel = types.ShareWritableFull
+	}
+	if !f.canModify(ctx, navigator, ancestor, requiredLevel) {
 		return nil, fs.ErrOwnerOnly
 	}
 
@@ -410,7 +415,11 @@ func (f *DBFS) CancelUploadSession(ctx context.Context, path *fs.URI, sessionID 
 	}
 
 	if _, ok := ctx.Value(ByPassOwnerCheckCtxKey{}).(bool); !ok && filePrivate.OwnerID() != f.user.ID {
-		return nil, nil, fs.ErrOwnerOnly
+		// A share writer may cancel the upload session they started.
+		navigator, err := f.getNavigator(ctx, path)
+		if err != nil || session == nil || !f.canModify(ctx, navigator, filePrivate, types.ShareWritableUpload) {
+			return nil, nil, fs.ErrOwnerOnly
+		}
 	}
 
 	// Lock file

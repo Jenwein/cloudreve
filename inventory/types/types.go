@@ -225,6 +225,10 @@ type (
 		ShareView bool `json:"share_view,omitempty"`
 		// Whether to automatically show readme file in share view
 		ShowReadMe bool `json:"show_read_me,omitempty"`
+		// Write access granted to AllowedUsers through this share link
+		Writable ShareWritable `json:"writable,omitempty"`
+		// IDs of logged-in users allowed to write through this share link
+		AllowedUsers []int `json:"allowed_users,omitempty"`
 	}
 
 	OAuthClientProps struct {

@@ -326,6 +326,15 @@ func (l *manager) CreateOrUpdateShare(ctx context.Context, path *fs.URI, args *C
 		ShowReadMe: args.ShowReadMe,
 	}
 
+	if args.Writable != types.ShareWritableNone {
+		if !args.Writable.Valid() || file.Type() != types.FileTypeFolder {
+			return nil, serializer.NewError(serializer.CodeParamErr, "only folder shares can be writable", nil)
+		}
+
+		props.Writable = args.Writable
+		props.AllowedUsers = args.AllowedUsers
+	}
+
 	share, err := shareClient.Upsert(ctx, &inventory.CreateShareParams{
 		OwnerID:         file.OwnerID(),
 		FileID:          file.ID(),

@@ -125,6 +125,7 @@ func (n *shareNavigator) Root(ctx context.Context, path *fs.URI) (*File, error) 
 	}
 
 	n.owner = share.Edges.User
+	n.share = share
 
 	// Check password
 	if share.Password != "" && share.Password != path.Password() {
@@ -260,8 +261,14 @@ func (n *shareNavigator) latestSharedSingleFile(ctx context.Context) (*File, err
 }
 
 func (n *shareNavigator) Capabilities(isSearching bool) *fs.NavigatorProps {
+	capability := shareCapability(n.shareWriteLevel())
+	if n.share == nil {
+		// Share not loaded yet: write operations are checked by DBFS.canModify once it is.
+		capability = shareFullNavigatorCapability
+	}
+
 	res := &fs.NavigatorProps{
-		Capability:            shareNavigatorCapability,
+		Capability:            capability,
 		OrderDirectionOptions: fullOrderDirectionOption,
 		OrderByOptions:        fullOrderByOption,
 		MaxPageSize:           n.config.MaxPageSize,

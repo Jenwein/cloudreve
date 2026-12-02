@@ -123,6 +123,8 @@ type (
 		Expire          *time.Time
 		ShareView       bool
 		ShowReadMe      bool
+		Writable        types.ShareWritable
+		AllowedUsers    []int
 	}
 
 	FullTextSearchResults struct {

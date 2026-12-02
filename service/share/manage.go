@@ -27,6 +27,10 @@ type (
 		Expire          int    `json:"expire"`
 		ShareView       bool   `json:"share_view"`
 		ShowReadMe      bool   `json:"show_readme"`
+		// Write access for AllowedUsers: "", "upload" or "full"
+		Writable types.ShareWritable `json:"writable" binding:"omitempty,oneof=upload full"`
+		// Emails of the users allowed to write through this share link
+		AllowedUsers []string `json:"allowed_users" binding:"omitempty,max=50,dive,email"`
 	}
 	ShareCreateParamCtx struct{}
 
@@ -82,7 +86,14 @@ func (service *ShareCreateService) Upsert(c *gin.Context, existed int) (string, 
 		*expires = time.Now().Add(time.Duration(service.Expire) * time.Second)
 	}
 
+	allowedUsers, err := resolveAllowedUsers(c, user, service.AllowedUsers)
+	if err != nil {
+		return "", err
+	}
+
 	share, err := m.CreateOrUpdateShare(c, uri, &manager.CreateShareArgs{
+		Writable:        service.Writable,
+		AllowedUsers:    allowedUsers,
 		IsPrivate:       service.IsPrivate,
 		Password:        service.Password,
 		RemainDownloads: service.RemainDownloads,

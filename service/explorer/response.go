@@ -338,6 +338,9 @@ type Share struct {
 	IsPrivate bool   `json:"is_private,omitempty"`
 	Password  string `json:"password,omitempty"`
 	ShareView bool   `json:"share_view,omitempty"`
+	// Write access level and the emails of users allowed to write
+	Writable     types.ShareWritable `json:"writable,omitempty"`
+	AllowedUsers []string            `json:"allowed_users,omitempty"`
 
 	// Only viewable if explicitly unlocked by owner
 	SourceUri string `json:"source_uri,omitempty"`
@@ -377,6 +380,7 @@ func BuildShare(ctx context.Context, s *ent.Share, base *url.URL, hasher hashid.
 	if requester.ID == owner.ID {
 		res.IsPrivate = s.Password != ""
 		res.ShareView = s.Props != nil && s.Props.ShareView
+		res.Writable, res.AllowedUsers = shareWriteSettings(ctx, s)
 	}
 
 	return &res
