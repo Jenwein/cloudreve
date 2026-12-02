@@ -74,10 +74,22 @@ func shareCapability(level types.ShareWritable) *boolset.BooleanSet {
 	return shareNavigatorCapability
 }
 
-// canModify reports whether the current user may modify target, which was resolved
-// through navigator, with the required share write level. File owners and system
+// canModify reports whether the current user may act on target itself (rename, delete,
+// move it, overwrite it), resolved through navigator, with the required share write
+// level. The shared folder itself stays with its owner. File owners and system
 // operations (ByPassOwnerCheckCtxKey) are always allowed.
 func (f *DBFS) canModify(ctx context.Context, navigator Navigator, target *File, required types.ShareWritable) bool {
+	return f.canWrite(ctx, navigator, target, required, false)
+}
+
+// canWriteInto reports whether the current user may add children to folder (create,
+// upload, move into), resolved through navigator, with the required share write level.
+// The shared folder itself is a valid destination.
+func (f *DBFS) canWriteInto(ctx context.Context, navigator Navigator, folder *File, required types.ShareWritable) bool {
+	return f.canWrite(ctx, navigator, folder, required, true)
+}
+
+func (f *DBFS) canWrite(ctx context.Context, navigator Navigator, target *File, required types.ShareWritable, intoFolder bool) bool {
 	if _, ok := ctx.Value(ByPassOwnerCheckCtxKey{}).(bool); ok {
 		return true
 	}
@@ -99,8 +111,7 @@ func (f *DBFS) canModify(ctx context.Context, navigator Navigator, target *File,
 		return false
 	}
 
-	// Renaming, moving or deleting the shared folder itself stays with the owner.
-	if required == types.ShareWritableFull && target.ID() == n.shareRoot.ID() {
+	if !intoFolder && target.ID() == n.shareRoot.ID() {
 		return false
 	}
 

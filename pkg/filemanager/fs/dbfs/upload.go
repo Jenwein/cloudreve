@@ -34,7 +34,7 @@ func (f *DBFS) PreValidateUpload(ctx context.Context, dst *fs.URI, files ...fs.P
 	}
 
 	// check ownership
-	if !f.canModify(ctx, navigator, dstFile, types.ShareWritableUpload) {
+	if !f.canWriteInto(ctx, navigator, dstFile, types.ShareWritableUpload) {
 		return fmt.Errorf("failed to evaluate permission: %w", err)
 	}
 
@@ -107,12 +107,13 @@ func (f *DBFS) PrepareUpload(ctx context.Context, req *fs.UploadRequest, opts ..
 		return nil, fs.ErrPathNotExist
 	}
 
-	// Writing a new version of an existing file overwrites it, which needs full share access.
-	requiredLevel := types.ShareWritableUpload
+	// ancestor is the existing file itself, or the folder the new file goes into.
+	// Writing a new version over an existing file needs full share access.
+	allowed := f.canWriteInto(ctx, navigator, ancestor, types.ShareWritableUpload)
 	if fileExisted {
-		requiredLevel = types.ShareWritableFull
+		allowed = f.canModify(ctx, navigator, ancestor, types.ShareWritableFull)
 	}
-	if !f.canModify(ctx, navigator, ancestor, requiredLevel) {
+	if !allowed {
 		return nil, fs.ErrOwnerOnly
 	}
 

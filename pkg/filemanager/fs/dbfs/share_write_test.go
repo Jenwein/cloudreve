@@ -29,12 +29,14 @@ func testFile(id, owner int) *File {
 	return &File{Model: &ent.File{ID: id, OwnerID: owner}}
 }
 
-func TestCanModify(t *testing.T) {
+func TestShareWrite(t *testing.T) {
 	child := testFile(testChildID, testOwnerID)
 	root := testFile(testShareRoot, testOwnerID)
+	writer := []int{testWriterID}
 
 	cases := []struct {
 		name     string
+		into     bool // canWriteInto (add children to a folder) instead of canModify (act on the target)
 		viewer   int
 		level    types.ShareWritable
 		allowed  []int
@@ -42,37 +44,47 @@ func TestCanModify(t *testing.T) {
 		required types.ShareWritable
 		want     bool
 	}{
-		{"owner always", testOwnerID, types.ShareWritableNone, nil, child, types.ShareWritableFull, true},
-		{"read-only share", testWriterID, types.ShareWritableNone, []int{testWriterID}, child, types.ShareWritableUpload, false},
-		{"empty allow list is read-only", testWriterID, types.ShareWritableFull, nil, child, types.ShareWritableUpload, false},
-		{"not in allow list", testStrangerID, types.ShareWritableFull, []int{testWriterID}, child, types.ShareWritableUpload, false},
-		{"anonymous", 0, types.ShareWritableFull, []int{0}, child, types.ShareWritableUpload, false},
-		{"upload level uploads", testWriterID, types.ShareWritableUpload, []int{testWriterID}, child, types.ShareWritableUpload, true},
-		{"upload level cannot delete", testWriterID, types.ShareWritableUpload, []int{testWriterID}, child, types.ShareWritableFull, false},
-		{"full level deletes", testWriterID, types.ShareWritableFull, []int{testWriterID}, child, types.ShareWritableFull, true},
-		{"full level uploads into root", testWriterID, types.ShareWritableFull, []int{testWriterID}, root, types.ShareWritableUpload, true},
-		{"share root stays with owner", testWriterID, types.ShareWritableFull, []int{testWriterID}, root, types.ShareWritableFull, false},
-		{"file of another owner", testWriterID, types.ShareWritableFull, []int{testWriterID}, testFile(testChildID, testStrangerID), types.ShareWritableUpload, false},
-		{"unknown level", testWriterID, types.ShareWritable("admin"), []int{testWriterID}, child, types.ShareWritableUpload, false},
+		{"owner always", false, testOwnerID, types.ShareWritableNone, nil, root, types.ShareWritableFull, true},
+		{"read-only share", true, testWriterID, types.ShareWritableNone, writer, child, types.ShareWritableUpload, false},
+		{"empty allow list is read-only", true, testWriterID, types.ShareWritableFull, nil, child, types.ShareWritableUpload, false},
+		{"not in allow list", true, testStrangerID, types.ShareWritableFull, writer, child, types.ShareWritableUpload, false},
+		{"anonymous", true, 0, types.ShareWritableFull, []int{0}, child, types.ShareWritableUpload, false},
+		{"unknown level", true, testWriterID, types.ShareWritable("admin"), writer, child, types.ShareWritableUpload, false},
+		{"file of another owner", true, testWriterID, types.ShareWritableFull, writer, testFile(testChildID, testStrangerID), types.ShareWritableUpload, false},
+
+		{"upload level uploads into subfolder", true, testWriterID, types.ShareWritableUpload, writer, child, types.ShareWritableUpload, true},
+		{"upload level uploads into share root", true, testWriterID, types.ShareWritableUpload, writer, root, types.ShareWritableUpload, true},
+		{"upload level cannot delete", false, testWriterID, types.ShareWritableUpload, writer, child, types.ShareWritableFull, false},
+		{"upload level cannot move into folder", true, testWriterID, types.ShareWritableUpload, writer, child, types.ShareWritableFull, false},
+
+		{"full level deletes or overwrites", false, testWriterID, types.ShareWritableFull, writer, child, types.ShareWritableFull, true},
+		{"full level moves into share root", true, testWriterID, types.ShareWritableFull, writer, root, types.ShareWritableFull, true},
+		{"share root itself cannot be renamed or deleted", false, testWriterID, types.ShareWritableFull, writer, root, types.ShareWritableFull, false},
+		{"share root itself is never a writer's target", false, testWriterID, types.ShareWritableFull, writer, root, types.ShareWritableUpload, false},
 	}
 
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
 			n := testShareNavigator(c.viewer, c.level, c.allowed...)
 			f := &DBFS{user: n.user}
-			if got := f.canModify(context.Background(), n, c.target, c.required); got != c.want {
-				t.Fatalf("canModify = %v, want %v", got, c.want)
+			got := f.canModify(context.Background(), n, c.target, c.required)
+			if c.into {
+				got = f.canWriteInto(context.Background(), n, c.target, c.required)
+			}
+			if got != c.want {
+				t.Fatalf("got %v, want %v", got, c.want)
 			}
 		})
 	}
 }
 
-func TestCanModifyOutsideShare(t *testing.T) {
+func TestShareWriteOutsideShare(t *testing.T) {
 	f := &DBFS{user: &ent.User{ID: testWriterID}}
 	target := testFile(testChildID, testOwnerID)
 
-	if f.canModify(context.Background(), &myNavigator{}, target, types.ShareWritableUpload) {
-		t.Fatal("non-owner must not modify through the my navigator")
+	if f.canModify(context.Background(), &myNavigator{}, target, types.ShareWritableUpload) ||
+		f.canWriteInto(context.Background(), &myNavigator{}, target, types.ShareWritableUpload) {
+		t.Fatal("non-owner must not write through the my navigator")
 	}
 
 	ctx := context.WithValue(context.Background(), ByPassOwnerCheckCtxKey{}, true)
@@ -81,11 +93,20 @@ func TestCanModifyOutsideShare(t *testing.T) {
 	}
 }
 
-func TestCanModifySingleFileShare(t *testing.T) {
+func TestShareWriteBeforeShareLoaded(t *testing.T) {
+	n := testShareNavigator(testWriterID, types.ShareWritableFull, testWriterID)
+	n.share = nil
+	f := &DBFS{user: n.user}
+	if f.canWriteInto(context.Background(), n, testFile(testChildID, testOwnerID), types.ShareWritableUpload) {
+		t.Fatal("write must be refused while the share is not loaded")
+	}
+}
+
+func TestShareWriteSingleFileShare(t *testing.T) {
 	n := testShareNavigator(testWriterID, types.ShareWritableFull, testWriterID)
 	n.singleFileShare = true
 	f := &DBFS{user: n.user}
-	if f.canModify(context.Background(), n, testFile(testChildID, testOwnerID), types.ShareWritableUpload) {
+	if f.canWriteInto(context.Background(), n, testFile(testChildID, testOwnerID), types.ShareWritableUpload) {
 		t.Fatal("single file shares are read-only")
 	}
 }
@@ -95,10 +116,6 @@ func TestShareNavigatorCapabilities(t *testing.T) {
 	upload := testShareNavigator(testWriterID, types.ShareWritableUpload, testWriterID)
 	stranger := testShareNavigator(testStrangerID, types.ShareWritableFull, testWriterID)
 	owner := testShareNavigator(testOwnerID, types.ShareWritableFull, testWriterID)
-
-	for _, n := range []*shareNavigator{full, upload, stranger, owner} {
-		n.baseNavigator = &baseNavigator{}
-	}
 
 	check := func(name string, n *shareNavigator, capability NavigatorCapability, want bool) {
 		t.Helper()

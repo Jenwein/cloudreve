@@ -57,7 +57,7 @@ func (f *DBFS) Create(ctx context.Context, path *fs.URI, fileType types.FileType
 			WithError(fmt.Errorf("object with the same name but different type %v already exist", ancestor.Type()))
 	}
 
-	if !f.canModify(ctx, navigator, ancestor, types.ShareWritableUpload) {
+	if !f.canWriteInto(ctx, navigator, ancestor, types.ShareWritableUpload) {
 		return nil, fs.ErrOwnerOnly
 	}
 
@@ -546,7 +546,7 @@ func (f *DBFS) MoveOrCopy(ctx context.Context, path []*fs.URI, dst *fs.URI, isCo
 		return nil, fmt.Errorf("faield to get destination folder: %w", err)
 	}
 
-	if !f.canModify(ctx, dstNavigator, destination, types.ShareWritableFull) {
+	if !f.canWriteInto(ctx, dstNavigator, destination, types.ShareWritableFull) {
 		return nil, fs.ErrOwnerOnly
 	}
 

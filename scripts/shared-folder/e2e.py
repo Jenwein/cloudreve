@@ -71,7 +71,8 @@ def listing(token, uri):
     return call("GET", "/file?uri=" + quote(uri, safe="") + "&page=0&page_size=100", token=token)
 
 
-owner_tok, _ = register_and_login(f"owner-{RUN}@test.local")
+owner_tok, owner_hash = register_and_login(f"owner-{RUN}@test.local")
+DENIED = (40081, 40082)  # serializer.CodeOwnerOnly / not supported action
 writer_mail = f"writer-{RUN}@test.local"
 writer_tok, _ = register_and_login(writer_mail)
 stranger_tok, _ = register_and_login(f"stranger-{RUN}@test.local")
@@ -87,7 +88,7 @@ share_id = link.rstrip("/").split("/s/")[1].split("/")[0]
 share_uri = f"cloudreve://{share_id}@share"
 
 r = call("PUT", "/share", {"uri": folder, "writable": "full", "allowed_users": ["nobody@test.local"]}, owner_tok)
-expect("unknown allowed user rejected", r.get("code") != 0, r)
+expect("unknown allowed user rejected", r.get("code") == 40001, r)
 
 r = listing(writer_tok, share_uri)
 expect("writer lists share", r.get("code") == 0, r)
@@ -102,16 +103,25 @@ r = upload(writer_tok, share_uri + "/原片-writer", "a.txt")
 expect("writer uploads into subfolder", r.get("code") == 0, r)
 
 r = upload(stranger_tok, share_uri, "photo-stranger.txt")
-expect("stranger cannot upload", r.get("code") != 0, r)
+expect("stranger cannot upload", r.get("code") in DENIED, r)
+
+r = call("POST", "/file/create", {"uri": share_uri + "/stranger-dir", "type": "folder"}, stranger_tok)
+expect("stranger cannot create folder", r.get("code") in DENIED, r)
 
 r = upload(None, share_uri, "photo-anon.txt")
-expect("anonymous cannot upload", r.get("code") != 0, r)
+expect("anonymous cannot upload", r.get("code") in DENIED, r)
+
+r = call("POST", "/file/create", {"uri": share_uri + "/anon-dir", "type": "folder"})
+expect("anonymous cannot create folder", r.get("code") in DENIED, r)
 
 r = call("DELETE", "/file", {"uris": [share_uri + "/photo-writer.txt"]}, writer_tok)
-expect("writer cannot delete (upload level)", r.get("code") != 0, r)
+expect("writer cannot delete (upload level)", r.get("code") in DENIED, r)
 
 r = call("POST", "/file/rename", {"uri": share_uri + "/photo-writer.txt", "new_name": "x.txt"}, writer_tok)
-expect("writer cannot rename (upload level)", r.get("code") != 0, r)
+expect("writer cannot rename (upload level)", r.get("code") in DENIED, r)
+
+r = call("POST", "/file/move", {"uris": [share_uri + "/photo-writer.txt"], "dst": share_uri + "/原片-writer", "copy": False}, writer_tok)
+expect("writer cannot move (upload level)", r.get("code") in DENIED, r)
 
 r = upload(writer_tok, share_uri, "photo-writer.txt", b"overwrite", "version")
 expect("writer cannot overwrite (upload level)", r.get("code") == 40082, r)
@@ -148,10 +158,51 @@ trash = [f["name"] for f in r.get("data", {}).get("files", [])]
 expect("deleted file in owner trash", any("renamed" in n for n in trash), r)
 
 r = call("POST", "/file/move", {"uris": [share_uri + "/原片-writer/a.txt"], "dst": "cloudreve://my", "copy": False}, writer_tok)
-expect("writer cannot move out of share", r.get("code") != 0, r)
+expect("writer cannot move out of share", r.get("code") in DENIED, r)
+
+r = call("POST", "/file/move", {"uris": [share_uri + "/原片-writer/a.txt"], "dst": share_uri, "copy": False}, writer_tok)
+expect("writer moves from subfolder into share root (full)", r.get("code") == 0, r)
+
+r = upload(writer_tok, share_uri, "a.txt", b"new version in root", "version")
+expect("writer overwrites a file in share root (full)", r.get("code") == 0, r)
 
 r = call("DELETE", "/file", {"uris": [share_uri]}, writer_tok)
-expect("writer cannot delete share root", r.get("code") != 0, r)
+expect("writer cannot delete share root", r.get("code") in DENIED, r)
+
+r = call("POST", "/file/rename", {"uri": share_uri, "new_name": "hijack"}, writer_tok)
+expect("writer cannot rename share root", r.get("code") != 0, r)
+
+r = upload(stranger_tok, share_uri, "stranger-full.txt")
+expect("stranger cannot upload (full share)", r.get("code") in DENIED, r)
+
+# Password-protected share: the password travels in the share URI.
+pw_folder = f"cloudreve://my/pw-{RUN}"
+call("POST", "/file/create", {"uri": pw_folder, "type": "folder"}, owner_tok)
+r = call("PUT", "/share", {"uri": pw_folder, "is_private": True, "password": "abc123",
+                           "writable": "upload", "allowed_users": [writer_mail]}, owner_tok)
+expect("owner creates password share", r.get("code") == 0, r)
+pw_id = r.get("data", "").split("/s/")[1].split("/")[0]
+r = upload(writer_tok, f"cloudreve://{pw_id}:abc123@share", "pw.txt")
+expect("writer uploads with share password", r.get("code") == 0, r)
+r = upload(writer_tok, f"cloudreve://{pw_id}:wrong@share", "pw-wrong.txt")
+expect("writer rejected with wrong password", r.get("code") != 0, r)
+r = listing(owner_tok, pw_folder)
+expect("password share upload landed", any(f["name"] == "pw.txt" for f in r.get("data", {}).get("files", [])), r)
+
+# Shortcut in "Shared with me": created like the frontend's save-shortcut action;
+# the client follows its redirect, so writes go through the share URI it points to.
+r = call("POST", "/file/create", {"uri": f"cloudreve://my/shortcut-{RUN}", "type": "folder",
+                                  "metadata": {"sys:shared_redirect": share_uri, "sys:shared_owner": owner_hash},
+                                  "err_on_conflict": True}, writer_tok)
+expect("writer saves shortcut", r.get("code") == 0, r)
+r = listing(writer_tok, "cloudreve://shared_with_me")
+shortcuts = [f for f in r.get("data", {}).get("files", []) if f["name"] == f"shortcut-{RUN}"]
+redirect = shortcuts[0].get("metadata", {}).get("sys:shared_redirect") if shortcuts else None
+expect("shortcut listed in shared with me", redirect == share_uri, r)
+r = upload(writer_tok, redirect or share_uri, "via-shortcut.txt")
+expect("writer uploads through shortcut redirect", r.get("code") == 0, r)
+r = upload(writer_tok, f"cloudreve://my/shortcut-{RUN}", "into-symlink.txt")
+expect("upload into the shortcut path itself refused", r.get("code") != 0, r)
 
 r = call("GET", "/share?page_size=50", token=owner_tok)
 shares = r.get("data", {}).get("shares", [])
