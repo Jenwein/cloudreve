@@ -12,6 +12,7 @@ This fork of [cloudreve/cloudreve](https://github.com/cloudreve/cloudreve) (GPL-
 - Allowed users can keep the share in "Shared with me" through the existing "save shortcut" action.
 - Writers cannot rename, delete or move the shared folder itself, and cannot move or copy files out of the share.
 - Saving the share settings replaces both fields. A client that does not send `writable` (such as an upstream frontend) makes the share read-only again.
+- If a writer's user group may create remote download or extract tasks, the writer can send their output into the share. Those files then count against the owner's quota as well.
 - Unknown or inactive emails in the allowed list are rejected with `User "<email>" not found`. A signed-in user can therefore test whether an email is registered on this instance. That is acceptable on an instance with a handful of known accounts; on an instance with open sign-up, consider that before enabling the feature.
 
 ## Storage
