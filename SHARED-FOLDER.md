@@ -33,3 +33,16 @@ git rebase --onto <new-tag> <old-tag> shared-folder
 ```
 
 Do the same in the frontend fork, update the `assets` submodule commit, bump `UPSTREAM_VERSION` in `.github/workflows/image.yml`, run `go test ./pkg/filemanager/fs/dbfs/`, then tag `<new-tag>-shared.1`.
+
+## Local test
+
+On Linux or WSL, with both forks checked out side by side under `$SRC`:
+
+```bash
+SKIP_TSC=1 SRC=/path/to/checkouts OUT=$HOME/build bash scripts/shared-folder/build-local.sh
+mkdir -p ~/crtest && cp ~/build/cloudreve ~/crtest/ && cd ~/crtest
+env "CR_CONF_System.Listen=127.0.0.1:5299" ./cloudreve &
+python3 "$SRC/cloudreve/scripts/shared-folder/e2e.py" http://127.0.0.1:5299
+```
+
+`e2e.py` registers throwaway accounts on the fresh instance (SQLite, local storage policy) and checks uploads, the two write levels, quota, trash and the rejected cases. It does not cover OSS direct upload callbacks; check those on a server with an OSS policy.
