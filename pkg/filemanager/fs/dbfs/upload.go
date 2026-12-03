@@ -415,12 +415,14 @@ func (f *DBFS) CancelUploadSession(ctx context.Context, path *fs.URI, sessionID 
 		}
 	}
 
+	// A share writer may cancel the upload session they started; writerNavigator is set in that case.
+	var writerNavigator Navigator
 	if _, ok := ctx.Value(ByPassOwnerCheckCtxKey{}).(bool); !ok && filePrivate.OwnerID() != f.user.ID {
-		// A share writer may cancel the upload session they started.
 		navigator, err := f.getNavigator(ctx, path)
 		if err != nil || session == nil || !f.canModify(ctx, navigator, filePrivate, types.ShareWritableUpload) {
 			return nil, nil, fs.ErrOwnerOnly
 		}
+		writerNavigator = navigator
 	}
 
 	// Lock file
@@ -461,6 +463,11 @@ func (f *DBFS) CancelUploadSession(ctx context.Context, path *fs.URI, sessionID 
 
 	if len(filePrivate.Entities()) == 1 {
 		// Only one placeholder entity, just delete this file
+		if writerNavigator != nil {
+			// Share navigators never grant permanent delete; the session check above already
+			// limits this to the placeholder the writer created.
+			return f.deleteResolved(ctx, map[Navigator][]*File{writerNavigator: {filePrivate}}, nil)
+		}
 		entities, indexDiff, err := f.Delete(ctx, []*fs.URI{path})
 		return entities, indexDiff, err
 	}

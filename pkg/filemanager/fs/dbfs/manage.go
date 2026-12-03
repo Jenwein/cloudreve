@@ -376,9 +376,18 @@ func (f *DBFS) Delete(ctx context.Context, path []*fs.URI, opts ...fs.Option) ([
 		fileNavGroup[navigator] = append(fileNavGroup[navigator], target)
 	}
 
+	entities, indexDiff, err := f.deleteResolved(ctx, fileNavGroup, opt)
+	if err != nil {
+		return nil, nil, err
+	}
+	return entities, indexDiff, ae.Aggregate()
+}
+
+// deleteResolved permanently deletes files whose navigator and permissions are already checked.
+func (f *DBFS) deleteResolved(ctx context.Context, fileNavGroup map[Navigator][]*File, opt *types.EntityProps) ([]fs.Entity, *fs.IndexDiff, error) {
 	targets := lo.Flatten(lo.Values(fileNavGroup))
 	if len(targets) == 0 {
-		return nil, nil, ae.Aggregate()
+		return nil, nil, nil
 	}
 	// Lock all targets
 	lockTargets := lo.Map(targets, func(value *File, key int) *LockByPath {
@@ -409,7 +418,7 @@ func (f *DBFS) Delete(ctx context.Context, path []*fs.URI, opts ...fs.Option) ([
 	f.emitFileDeleted(ctx, targets...)
 	return newStaleEntities, &fs.IndexDiff{
 		IndexToDelete: indexToDelete,
-	}, ae.Aggregate()
+	}, nil
 }
 
 func (f *DBFS) VersionControl(ctx context.Context, path *fs.URI, versionId int, delete bool) (*fs.IndexDiff, error) {

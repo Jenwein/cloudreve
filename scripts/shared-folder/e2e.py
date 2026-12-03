@@ -117,6 +117,23 @@ expect("anonymous cannot create folder", r.get("code") in DENIED, r)
 r = call("DELETE", "/file", {"uris": [share_uri + "/photo-writer.txt"]}, writer_tok)
 expect("writer cannot delete (upload level)", r.get("code") in DENIED, r)
 
+r = call("PUT", "/file/upload", {"uri": share_uri + "/cancelled.txt", "size": 5, "last_modified": 1700000000000,
+                                 "mime_type": "text/plain", "entity_type": ""}, writer_tok)
+expect("writer starts upload to cancel", r.get("code") == 0, r)
+if r.get("code") == 0:
+    r = call("DELETE", "/file/upload", {"id": r["data"]["session_id"], "uri": share_uri + "/cancelled.txt"}, writer_tok)
+    expect("writer cancels own upload (upload level)", r.get("code") == 0, r)
+    r = listing(writer_tok, share_uri)
+    names = [f["name"] for f in r.get("data", {}).get("files", [])]
+    expect("cancelled placeholder removed", "cancelled.txt" not in names, names)
+
+r = call("PUT", "/file/upload", {"uri": folder + "/owner-pending.txt", "size": 5, "last_modified": 1700000000000,
+                                 "mime_type": "text/plain", "entity_type": ""}, owner_tok)
+expect("owner starts an upload", r.get("code") == 0, r)
+if r.get("code") == 0:
+    r = call("DELETE", "/file/upload", {"id": r["data"]["session_id"], "uri": share_uri + "/owner-pending.txt"}, writer_tok)
+    expect("writer cannot cancel someone else's upload", r.get("code") != 0, r)
+
 r = call("POST", "/file/rename", {"uri": share_uri + "/photo-writer.txt", "new_name": "x.txt"}, writer_tok)
 expect("writer cannot rename (upload level)", r.get("code") in DENIED, r)
 
