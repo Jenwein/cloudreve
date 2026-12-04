@@ -579,7 +579,7 @@ func (f *DBFS) MoveOrCopy(ctx context.Context, path []*fs.URI, dst *fs.URI, isCo
 		}
 
 		// Check fs capability
-		if !canMoveOrCopyTo(p, dst, isCopy) && (isCopy || !sameShare(p, dst, f.hasher, f.user.ID)) {
+		if !canMoveOrCopyTo(p, dst, isCopy) && !sameShare(p, dst, f.hasher, f.user.ID) {
 			ae.Add(p.String(), fs.ErrNotSupportedAction.WithError(fmt.Errorf("cannot move or copy file form %s to %s", p.String(), dst.String())))
 			continue
 		}

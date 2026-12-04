@@ -5,15 +5,19 @@ This fork of [cloudreve/cloudreve](https://github.com/cloudreve/cloudreve) (GPL-
 ## Behaviour
 
 - In the share dialog of a folder, "Let listed users write" sets a write level and a list of allowed users (login emails).
-  - `upload`: upload files and create folders.
-  - `full`: also rename, move within the share, delete (into the owner's trash) and upload new versions over existing files.
+  - `upload`: upload files, create folders and cancel their own unfinished uploads.
+  - `full`: also rename, move and copy within the share, delete (into the owner's trash) and upload new versions over existing files.
 - A share with no allowed users is read-only. The owner, users not on the list and anonymous visitors see the normal read-only share.
-- New files belong to the share owner and count against the owner's quota and storage policy.
+- New files, including copies, belong to the share owner and count against the owner's quota and storage policy. A copy reuses the stored object of its source.
 - Allowed users can keep the share in "Shared with me" through the existing "save shortcut" action.
 - Writers cannot rename, delete or move the shared folder itself, and cannot move or copy files out of the share.
 - Saving the share settings replaces both fields. A client that does not send `writable` (such as an upstream frontend) makes the share read-only again.
 - If a writer's user group may create remote download or extract tasks, the writer can send their output into the share. Those files then count against the owner's quota as well.
 - Unknown or inactive emails in the allowed list are rejected with `User "<email>" not found`. A signed-in user can therefore test whether an email is registered on this instance. That is acceptable on an instance with a handful of known accounts; on an instance with open sign-up, consider that before enabling the feature.
+
+## Account switching
+
+The frontend fork also lets one browser stay signed in to several accounts. The avatar menu lists the other signed-in accounts (click to switch, the page reloads) and "Add account", which opens the sign-in page without signing out. Signing out of the current account switches to another signed-in account if there is one. Sessions live in the browser's local storage as before; the backend is unchanged.
 
 ## Storage
 

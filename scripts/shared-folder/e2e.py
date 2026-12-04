@@ -140,6 +140,9 @@ expect("writer cannot rename (upload level)", r.get("code") in DENIED, r)
 r = call("POST", "/file/move", {"uris": [share_uri + "/photo-writer.txt"], "dst": share_uri + "/原片-writer", "copy": False}, writer_tok)
 expect("writer cannot move (upload level)", r.get("code") in DENIED, r)
 
+r = call("POST", "/file/move", {"uris": [share_uri + "/photo-writer.txt"], "dst": share_uri + "/原片-writer", "copy": True}, writer_tok)
+expect("writer cannot copy (upload level)", r.get("code") in DENIED, r)
+
 r = upload(writer_tok, share_uri, "photo-writer.txt", b"overwrite", "version")
 expect("writer cannot overwrite (upload level)", r.get("code") == 40082, r)
 
@@ -163,6 +166,28 @@ expect("writer overwrites (full)", r.get("code") == 0, r)
 
 r = call("POST", "/file/rename", {"uri": share_uri + "/photo-writer.txt", "new_name": "renamed.txt"}, writer_tok)
 expect("writer renames (full)", r.get("code") == 0, r)
+
+used_before = call("GET", "/user/capacity", token=owner_tok).get("data", {}).get("used", 0)
+call("POST", "/file/create", {"uri": share_uri + "/精选", "type": "folder"}, writer_tok)
+r = call("POST", "/file/move", {"uris": [share_uri + "/renamed.txt"], "dst": share_uri + "/精选", "copy": True}, writer_tok)
+expect("writer copies within share (full)", r.get("code") == 0, r)
+r = listing(owner_tok, folder + "/精选")
+copied = {f["name"]: f for f in r.get("data", {}).get("files", [])}
+expect("copy owned by owner", copied.get("renamed.txt", {}).get("owned") is True, r)
+r = listing(owner_tok, folder)
+expect("copy source still in place", "renamed.txt" in [f["name"] for f in r.get("data", {}).get("files", [])], r)
+used_after = call("GET", "/user/capacity", token=owner_tok).get("data", {}).get("used", 0)
+expect("copy charged to owner", used_after > used_before, (used_before, used_after))
+expect("writer quota untouched after copy", call("GET", "/user/capacity", token=writer_tok).get("data", {}).get("used", -1) == 0)
+
+r = call("POST", "/file/move", {"uris": [share_uri + "/精选/renamed.txt"], "dst": "cloudreve://my", "copy": True}, writer_tok)
+expect("writer cannot copy out of share", r.get("code") in DENIED, r)
+
+r = call("POST", "/file/move", {"uris": [share_uri + "/原片-writer"], "dst": share_uri + "/精选", "copy": True}, writer_tok)
+expect("writer copies a folder within share (full)", r.get("code") == 0, r)
+
+r = call("POST", "/file/move", {"uris": [share_uri + "/精选"], "dst": share_uri + "/精选/原片-writer", "copy": True}, writer_tok)
+expect("writer cannot copy folder into itself", r.get("code") != 0, r)
 
 r = call("POST", "/file/move", {"uris": [share_uri + "/renamed.txt"], "dst": share_uri + "/原片-writer", "copy": False}, writer_tok)
 expect("writer moves within share (full)", r.get("code") == 0, r)
