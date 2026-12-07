@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/cloudreve/Cloudreve/v4/pkg/filemanager/driver"
 	"github.com/cloudreve/Cloudreve/v4/pkg/filemanager/manager/entitysource"
 	"github.com/cloudreve/Cloudreve/v4/pkg/logging"
 	"github.com/cloudreve/Cloudreve/v4/pkg/setting"
@@ -60,7 +61,8 @@ func (f *FfmpegGenerator) Generate(ctx context.Context, es entitysource.EntitySo
 		if !es.Entity().Encrypted() {
 			opts = append(opts, entitysource.WithNoInternalProxy())
 		}
-		src, err := es.Url(ctx, opts...)
+		// ffmpeg runs on this server, so sign the URL for the storage's server-side endpoint
+		src, err := es.Url(driver.WithForcePublicEndpoint(ctx, false), opts...)
 		if err != nil {
 			return &Result{Path: tempOutputPath}, fmt.Errorf("failed to get entity url: %w", err)
 		}
